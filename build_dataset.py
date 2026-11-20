@@ -62,6 +62,9 @@ NH3_PRIMARY = {
     "LBXTR": "LBXTR1", "LBDHDD": "LBDHDD1", "LBXGLU": "LBXGLU1",
     "LBXSTR": "LBXSTR1", "LBXSCH": "LBXSCH1", "LBXGH": "LBXGH1",
 }
+# Continuous NHANES columns averaged with a repeat exam (only LBXSCH in 2001-2002;
+# LBXSCH1 verified equal to L40_B, LBXSCH2 equal to the second-exam file L40_2_B).
+CONT_PRIMARY = {"LBXSCH": "LBXSCH1"}
 
 YEARS_NH3, YEARS_TOTAL = 6, 26  # 1988-1994 + 1999-2018
 
@@ -126,7 +129,7 @@ def mets_criteria(df):
 
 
 def fix_nhanes3_values(df):
-    """Replace averaged NHANES III values with primary-exam values and recompute MetS."""
+    """Replace values averaged with repeat exams by primary-exam values and recompute MetS."""
     is_nh3 = df["SDDSRVYR_x"] == -1
     before = mets_criteria(df)
     assert (before == df["metabolic_criteria_count"]).all(), "cannot reproduce original MetS label"
@@ -135,6 +138,13 @@ def fix_nhanes3_values(df):
         changed = (is_nh3 & ((df[col] - df[src]).abs() > 1e-6)).sum()
         df.loc[is_nh3, col] = df.loc[is_nh3, src]
         print(f"  NHANES III {col:9s} <- {src:10s} values changed: {changed}")
+    # 2001-2002: LBXSCH averages the primary exam (L40_B, LBXSCH1) with the second exam of a
+    # ~500-person repeat subsample (L40_2_B, LBXSCH2). Use the primary exam.
+    for col, src in CONT_PRIMARY.items():
+        sel = (~is_nh3) & df[src].notna()
+        changed = (sel & ((df[col] - df[src]).abs() > 1e-6)).sum()
+        df.loc[sel, col] = df.loc[sel, src]
+        print(f"  1999-2018  {col:9s} <- {src:10s} values changed: {changed}")
     count = mets_criteria(df)
     df["metabolic_criteria_count"] = count
     df["metabolic_syndrome"] = (count >= 3).astype(float).where(count.notna())
@@ -173,6 +183,14 @@ def validate_continuous(merged):
         ok = ((m[v] - m["RAW_" + v]).abs() < 0.01)[m["RAW_" + v].notna()]
         print(f"  match {v} 1999-2018 vs CDC   : {ok.mean():.4f}  (n={len(ok)}, of {len(m)})")
         assert len(ok) == len(m) and ok.mean() > 0.999, f"continuous validation failed on {v}"
+    # 2001-2002 primary biochemistry exam
+    l40 = pd.read_sas(os.path.join(RAW_DIR, "L40_B.xpt"), format="xport")[["SEQN", "LBXSCH"]]
+    l40["SEQN_new"] = "C-" + l40["SEQN"].astype(int).astype(str)
+    x = m[m["SDDSRVYR_x"] == 2].merge(l40[["SEQN_new", "LBXSCH"]], on="SEQN_new", suffixes=("", "_raw"))
+    x = x[x["LBXSCH_raw"].notna()]
+    ok = ((x["LBXSCH1"] - x["LBXSCH_raw"]).abs() < 0.01)
+    print(f"  match LBXSCH1 2001-2002 vs L40_B : {ok.mean():.4f}  (n={len(ok)})")
+    assert ok.mean() > 0.999, "LBXSCH1 does not match L40_B"
 
 
 def validate(merged):
