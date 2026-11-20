@@ -130,7 +130,7 @@ if st.button('Predict', type='primary', use_container_width=True):
     ci_result, _ = predictor.classify(test_data)
 
     prob       = float(ci_result['p'].ravel()[0])
-    prediction = '🔴 Positive' if prob >= 0.5 else '🟢 Negative'
+    prediction = '🔴 Positive' if prob >= predictor.threshold else '🟢 Negative'
 
     st.subheader('Result')
     c1, c2 = st.columns(2)

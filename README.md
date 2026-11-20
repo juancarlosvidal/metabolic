@@ -15,7 +15,8 @@ At inference time, a **conformal predictor** assigns each patient one of three o
 |-------|---------|
 | `1` | Positive — prediction set contains only the positive class |
 | `0` | Negative — prediction set contains only the negative class |
-| `-1` | Uncertain — empty prediction set |
+| `2` | Uncertain — prediction set contains both classes |
+| `-1` | Empty prediction set — no class satisfies the condition |
 
 Both models are trained with K-fold cross-validation and calibrated on a held-out set to guarantee coverage at the chosen significance level α.
 

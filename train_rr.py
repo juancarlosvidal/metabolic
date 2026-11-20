@@ -1,4 +1,6 @@
 # Cross-validation training loop for the quantile regression (pinball loss) model.
+import copy
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -136,7 +138,7 @@ def run_fold(data, train_split, val_split, test_split, n_epochs, batch_size, lea
         if val_loss < min_loss:
             logging.debug('New min loss {:.3f}'.format(val_loss))
             min_loss = val_loss
-            best_model = model
+            best_model = copy.deepcopy(model)
             counter = 0
         elif val_loss > (min_loss + min_delta):
             counter += 1

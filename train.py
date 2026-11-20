@@ -13,6 +13,7 @@ from sklearn.model_selection import KFold, StratifiedKFold
 from train_bc import cv_loop_bc
 from train_rr import cv_loop_rr
 from utils import weighted_quantile, get_device
+from evaluation import youden_threshold
 
 device = get_device()
 
@@ -24,12 +25,18 @@ class Predictor(object):
     regression model (RR) to produce prediction sets at a given coverage level alpha.
     """
 
-    def __init__(self, alpha, conformity_scores, model_ce, model_rr, weights=None):
+    def __init__(self, alpha, conformity_scores, model_ce, model_rr, weights=None, threshold=0.5):
         self._alpha = alpha  # Desired miscoverage rate
         self._conformity_scores = conformity_scores  # Calibration conformity scores
         self._model_ce = model_ce  # Classifier (outputs P(y=1|x))
         self._model_rr = model_rr  # Quantile regressor
         self._weights = weights  # Calibration sample weights
+        self._threshold = threshold  # Decision threshold on P(y=1|x) (Youden, calibration set)
+
+    @property
+    def threshold(self):
+        # Predictors saved before the threshold was introduced default to 0.5
+        return getattr(self, "_threshold", 0.5)
 
     def classify(self, data):
         """
@@ -74,7 +81,9 @@ class Predictor(object):
 
         # Normalize test weights and compute classifier scores
         tw_4 = (data4["w"] / np.sum(data4["w"])).ravel()
-        empirical_quantile_4 = (1 - self._alpha) * (1 + 1 / data4["x"].shape[0])
+        # Finite-sample conformal level uses the CALIBRATION set size
+        n_cal = len(np.ravel(self._conformity_scores))
+        empirical_quantile_4 = (1 - self._alpha) * (1 + 1 / n_cal)
         score_output_4 = (
             self._model_ce(torch.from_numpy(data4["x"]).to(device))
             .cpu()
@@ -84,7 +93,7 @@ class Predictor(object):
         quant_output_4 = data4["y"]
 
         if self._weights is None:
-            self._weights = np.ones(len(data4["w"]), dtype=np.float32)
+            self._weights = np.ones(n_cal, dtype=np.float32)
 
         for i in range(len(data4["x"])):
             # Append a sentinel infinity score for the test point, then compute weighted quantile
@@ -148,7 +157,7 @@ class Predictor(object):
             "score_neg": 1 - score_output_4,
             "ci": patient_class,
             "p": data4["p"],
-            "y": np.where(data4["p"] > 0.5, 1, 0).reshape(-1),
+            "y": np.where(data4["p"] >= self.threshold, 1, 0).reshape(-1),
         }
 
         if "y" in data.keys():
@@ -186,7 +195,7 @@ def train_conformance_inference(
     n = len(data["y"])
     indices = random.sample(np.arange(n).tolist(), n)
 
-    # Partition data into three sets (approximately 1/3 each; set3 overlaps with set2)
+    # Partition data into three disjoint sets of approximately 1/3 each
     set1 = indices[: int(n / 3)]
     set2 = indices[int(n / 3) : int(2 * n / 3)]
     set3 = indices[int(2 * n / 3) :]
@@ -285,6 +294,13 @@ def train_conformance_inference(
     logging.debug("Score output shape {}".format(score_output.shape))
     logging.debug("Quantile output shape {}".format(quant_output.shape))
 
+    # Decision threshold: survey-weighted Youden index on the calibration set, which the
+    # classifier has not seen during training
+    threshold = youden_threshold(
+        data["y"][set3].ravel(), score_output.ravel(), data3["w"].ravel()
+    )
+    logging.info("Youden threshold (calibration set): {:.4f}".format(threshold))
+
     # Flip CE scores for negative-class samples before computing conformity scores
     negative_index = np.where(data["y"][set3] == 0)
     score_output[negative_index] = 1 - score_output[negative_index]
@@ -296,4 +312,5 @@ def train_conformance_inference(
         model_ce=model_ce,
         model_rr=model_rr,
         weights=data3["w"],
+        threshold=threshold,
     )

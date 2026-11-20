@@ -69,8 +69,7 @@ def compute_classification_metrics(weights, output, target):
     prec = precision(weights, pred, target)
     rec = recall(weights, pred, target)
     f1_score = f1(weights, pred, target)
-    ce = cross_entropy(weights, pred, target)
-    # ce = cross_entropy(weights, output, target)
+    ce = cross_entropy(weights, output, target)
 
     metrics = {
         'auc': auc_score,
@@ -196,11 +195,10 @@ def f1(weights, pred, target):
 
 
 def cross_entropy(weights, output, target):
-    """Weighted cross-entropy for the positive class only (one-sided)."""
+    """Weighted binary cross-entropy (log loss) of predicted probabilities."""
     weights = weights / np.sum(weights)
     yp = np.clip(output, 1e-7, 1 - 1e-7)
-    term_1 = target * np.log(yp)
-    return -np.sum(weights * term_1)
+    return -np.sum(weights * (target * np.log(yp) + (1 - target) * np.log(1 - yp)))
 
 
 def compute_regression_metrics(weights, pred, labels):

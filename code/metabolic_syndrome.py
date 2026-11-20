@@ -127,7 +127,7 @@ def run_pipeline():
                 y_val_prob = pipe.predict_proba(X_val)[:, 1]
 
                 score = roc_auc_score(y_val, y_val_prob, sample_weight=w_val)
-            cv_scores.append(score)
+                cv_scores.append(score)
 
             cv_auc_mean = np.mean(cv_scores)
             # ================= TRAIN =================
@@ -165,7 +165,7 @@ def run_pipeline():
                 "Recall": round(rec,4),
                 "F1": round(f1,4),
                 "LogLoss": round(ce,4),
-                "CV_AUC_Mean": round(cv_auc_mean.mean(),4)
+                "CV_AUC_Mean": round(cv_auc_mean,4)
             })
     ## Final Results
     results_df = pd.DataFrame(all_results)
