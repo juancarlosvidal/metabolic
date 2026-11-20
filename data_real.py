@@ -22,7 +22,9 @@ def load_data(file, variables, output_var, weights_var):
     variables : list of str
         Subset of supported NHANES variable codes to use as features.
     output_var : str
-        Name of the target column (e.g., 'diabetes').
+        Name of the target column (e.g., 'metabolic_syndrome').
+    weights_var : str
+        Survey weight column (e.g., 'WT_FAST_COMB'); rows without weight are dropped.
 
     Returns:
     --------
@@ -113,8 +115,9 @@ def load_data(file, variables, output_var, weights_var):
     x = np.hstack(L).astype("float32")
     x_norm = np.hstack(L_norm).astype("float32")
     y = df[output_var].values.astype("float32").reshape(-1, 1)  # nn.BCELoss()
-    # Inverse-probability weights normalized to sum to 1
-    w = 1 / df[weights_var].values.astype("float32").reshape(-1, 1)
+    # NHANES survey weights are already expansion (inverse-inclusion-probability) weights:
+    # use them as-is, normalized to sum to 1. Do NOT invert them.
+    w = df[weights_var].values.astype("float32").reshape(-1, 1)
     w = w / np.sum(w)
     
     # Random noise term for conformal inference

@@ -9,7 +9,7 @@ Features:
 - Proper preprocessing (scaling + encoding)
 - Stratified Train /  Test split (680/20)
 - 5-fold Cross-Validation
-- Survey weights (WTMEC2YR)
+- Survey weights (WT_FAST_COMB, see build_dataset.py)
 - ROC Curves (saved)
 - Full metrics export
 """
@@ -31,8 +31,8 @@ from sklearn.ensemble import RandomForestClassifier
 from xgboost import XGBClassifier
 
 # ===================== CONFIG =====================
-INPUT_FILE = r"..\output_data\nhanes_with_metabolic_syndrome_adults.csv"
-RESULT_DIR = r"..\output_result"
+INPUT_FILE = r"../data/nhanes_metabolic_syndrome_analysis.csv"
+RESULT_DIR = r"../output_result"
 
 os.makedirs(RESULT_DIR, exist_ok=True)
 for filename in os.listdir(RESULT_DIR):
@@ -45,7 +45,7 @@ for filename in os.listdir(RESULT_DIR):
     except Exception as e:
         print(f"Failed to delete {file_path}: {e}")
 TARGET = 'metabolic_syndrome'
-WEIGHTS = 'WTMEC2YR'
+WEIGHTS = 'WT_FAST_COMB'
 
 # ===================== MODELS =====================
 models_map = {

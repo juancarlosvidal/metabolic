@@ -45,6 +45,8 @@ losses.py           Custom loss functions (BCE, quantile)
 metrics.py          Evaluation metrics
 data.py             PyTorch Dataset and feature utilities
 data_real.py        NHANES data loading and preprocessing
+config.py           Dataset settings (file, target, survey weight, patient ID)
+build_dataset.py    Builds the analysis CSV (NHANES III fixes, MetS label, survey weights)
 generate_splits.py  Train/calibration/test split generation
 utils.py            Shared utilities (device selection, epoch runner)
 code/models/        Saved model bundles (.pt files)
@@ -55,6 +57,25 @@ code/models/        Saved model bundles (.pt files)
 ```bash
 pip install -r requirements.txt
 ```
+
+## Data preparation
+
+1. Put the harmonized NHANES 1988-2018 adult file in `data/nhanes_with_metabolic_syndrome_adults.csv`.
+2. Download the raw CDC fasting glucose and triglyceride files for 1999-2018 into `data/nhanes_raw/`
+   (`LAB10AM`, `L10AM_B`, `L10AM_C`, `GLU_D`…`GLU_J`, `LAB13AM`, `L13AM_B`, `L13AM_C`, `TRIGLY_D`…`TRIGLY_J`, `.xpt`) from
+   `https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/<cycle start year>/DataFiles/<FILE>.xpt`.
+3. Build the analysis dataset and the splits:
+
+```bash
+python build_dataset.py     # downloads NHANES III lab.dat; writes data/nhanes_metabolic_syndrome_analysis.csv
+python generate_splits.py   # writes data/splits.npz (by SEQN_new)
+```
+
+`build_dataset.py` (i) replaces the NHANES III values that the harmonized file averages across sources
+(e.g. fasting with 2-h OGTT glucose, primary with replicate exam) by the primary-exam values and recomputes
+the MetS outcome, (ii) adds the combined 1988-2018 survey weights (`WT_FAST_COMB`, preferred; `WT_MEC_COMB`)
+and design strata/PSU, and (iii) indexes rows by the unique `SEQN_new`. Survey weights are expansion
+weights and must be used directly (never inverted).
 
 ## Running the app locally
 

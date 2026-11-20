@@ -1,23 +1,25 @@
 """
-Generate and save train/test and CV fold splits based on SEQN (patient ID).
-Run this once before executing any of the comparison notebooks.
-Splits are stratified on metabolic_syndrome and saved to data/splits.npz.
+Generate and save train/test and CV fold splits based on SEQN_new (unique patient ID).
+Run `python build_dataset.py` first, then this script, before any comparison notebook.
+Only participants with outcome and survey weight are split. Splits are stratified on
+the outcome and saved to data/splits.npz.
 """
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split, StratifiedKFold
 
+from config import DATA_FILE, SPLITS_FILE, TARGET, WEIGHTS
+
 RANDOM_STATE = 0
 N_FOLDS = 5
-FILE = './data/nhanes_with_metabolic_syndrome_adults.csv'
-TARGET = 'metabolic_syndrome'
-WEIGHTS = 'WTMEC2YR'
-OUTPUT = './data/splits.npz'
+FILE = DATA_FILE
+OUTPUT = SPLITS_FILE
 
-df = pd.read_csv(FILE, index_col=0, low_memory=False)
+df = pd.read_csv(FILE, index_col=0, usecols=['SEQN_new', TARGET, WEIGHTS], low_memory=False)
+assert df.index.is_unique, "patient ID must be unique"
 df = df.dropna(subset=[TARGET, WEIGHTS])
 
-seqn = df.index.to_numpy()
+seqn = df.index.to_numpy().astype(str)  # plain unicode array: loadable without pickle
 y = df[TARGET].to_numpy()
 
 # Stratified 80/20 train/test split
