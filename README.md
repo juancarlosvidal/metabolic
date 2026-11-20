@@ -47,7 +47,9 @@ data.py             PyTorch Dataset and feature utilities
 data_real.py        NHANES data loading and preprocessing
 config.py           Dataset settings (file, target, survey weight, patient ID)
 build_dataset.py    Builds the analysis CSV (NHANES III fixes, MetS label, survey weights)
-generate_splits.py  Train/calibration/test split generation
+generate_splits.py  Train/calibration/test split generation (+ outer CV folds)
+evaluation.py       Survey-weighted metrics (class-specific), Youden threshold, AUC bootstrap
+run_cv.py           Unified 5-fold CV evaluation: MLP vs logistic regression, XGBoost, rule
 utils.py            Shared utilities (device selection, epoch runner)
 code/models/        Saved model bundles (.pt files)
 ```
@@ -70,6 +72,7 @@ pip install -r requirements.txt
 ```bash
 python build_dataset.py     # downloads NHANES III lab.dat; writes data/nhanes_metabolic_syndrome_analysis.csv
 python generate_splits.py   # writes data/splits.npz (by SEQN_new)
+python run_cv.py            # writes output_cv/ (per-fold metrics, mean ± SD, AUC comparisons)
 ```
 
 `build_dataset.py` (i) replaces the NHANES III values that the harmonized file averages across sources

@@ -5,3 +5,4 @@
 /output_ci/
 /output_result/
 **/*.csv
+/output_cv/
