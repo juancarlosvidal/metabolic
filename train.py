@@ -49,7 +49,9 @@ class Predictor(object):
 
         Returns:
         --------
-        ci_result : dict with conditions, quantiles, scores, predicted classes, and correctness.
+        ci_result : dict with conditions, uncertainty index h, quantiles, scores, predicted
+            classes, and correctness (only if labels are given; labels are never used to
+            build the prediction sets).
         correct_2 : weighted fraction of correctly classified samples (class 2 counted as correct).
         """
         # Generate predictions from both models
@@ -68,14 +70,14 @@ class Predictor(object):
             "z": data["z"],
         }
 
+        # The prediction set and h_i depend only on x: the true label is never used here
+        # (it is only used below to report correctness when available).
         if "y" in data.keys():
-            # Flip quantile output for negative-class samples
-            indexes = np.where(data["y"] == 0)
-            data4["y"][indexes] = 1 - data4["y"][indexes]
             y = data["y"].ravel()
 
         patient_class = []
         condition_list = []
+        h_list = []
         correct_list = []
         correct_1, correct_2, correct_3, correct_4 = 0, 0, 0, 0
 
@@ -110,6 +112,8 @@ class Predictor(object):
             condition_list.append(condition.item())
 
             score_pos = score_output_4[i]  # P(y=1|x)
+            # Individual uncertainty index: h_i = s(x_i, 1) - q_alpha(x_i) + Q_{1-alpha}
+            h_list.append((score_pos - condition).item())
             score_neg = 1 - score_output_4[i]  # P(y=0|x)
 
             # Determine which classes are included in the prediction set
@@ -152,6 +156,7 @@ class Predictor(object):
 
         ci_result = {
             "conditions": condition_list,
+            "h": h_list,
             "quantiles": quant_output_4,
             "score_pos": score_output_4,
             "score_neg": 1 - score_output_4,
@@ -181,12 +186,20 @@ def train_conformance_inference(
     dropout=0.20,
     hidden_sizes_bc=None,
     hidden_sizes_rr=None,
+    fractions=(0.6, 0.2, 0.2),
+    refit_classifier=True,
 ):
     """
-    Train the full conformal inference pipeline using three non-overlapping data splits:
+    Train the full conformal inference pipeline using three disjoint data splits:
       - set1: train the binary classifier (CE model).
       - set2: train the quantile regressor (RR model) on CE outputs.
       - set3: compute conformity scores for calibration.
+
+    fractions: proportions of (set1, set2, set3). The classifier gets most of the data;
+        the regressor and calibration sets only need to be moderately large.
+    refit_classifier: after K-fold CV on set1 (early stopping), retrain the classifier on
+        the whole set1 for the average best number of epochs (instead of keeping the
+        model of a single fold, which only sees (K-1)/K of set1).
 
     Returns:
     --------
@@ -195,10 +208,13 @@ def train_conformance_inference(
     n = len(data["y"])
     indices = random.sample(np.arange(n).tolist(), n)
 
-    # Partition data into three disjoint sets of approximately 1/3 each
-    set1 = indices[: int(n / 3)]
-    set2 = indices[int(n / 3) : int(2 * n / 3)]
-    set3 = indices[int(2 * n / 3) :]
+    # Partition data into three disjoint sets
+    assert len(fractions) == 3 and abs(sum(fractions) - 1) < 1e-9
+    cut1 = int(round(fractions[0] * n))
+    cut2 = cut1 + int(round(fractions[1] * n))
+    set1 = indices[:cut1]
+    set2 = indices[cut1:cut2]
+    set3 = indices[cut2:]
 
     # --- Step 1: Train the binary classifier on set1 ---
     data1 = {
@@ -224,6 +240,7 @@ def train_conformance_inference(
         min_delta=min_delta_classification,
         dropout=dropout,
         hidden_sizes=hidden_sizes_bc,
+        refit=refit_classifier,
     )
 
     model_ce.eval()
@@ -278,9 +295,7 @@ def train_conformance_inference(
         "z": data["z"][set3],
     }
 
-    # Flip quantile outputs for negative-class calibration samples
-    indexes = np.where(data["y"][set3] == 0)
-    data3["y"][indexes] = 1 - data3["y"][indexes]
+    # data3["y"] holds q_alpha(x) for the calibration points; it depends only on x.
 
     # Compute conformity scores on data3 set
     empirical_quantile = (1 - alpha) * (1 + 1 / data3["x"].shape[0])
@@ -301,7 +316,8 @@ def train_conformance_inference(
     )
     logging.info("Youden threshold (calibration set): {:.4f}".format(threshold))
 
-    # Flip CE scores for negative-class samples before computing conformity scores
+    # Score of the TRUE class, s_i = P(y_i | x_i) (labels are legitimately used here,
+    # on the calibration set); conformity score S_i = q_alpha(x_i) - s_i
     negative_index = np.where(data["y"][set3] == 0)
     score_output[negative_index] = 1 - score_output[negative_index]
     conformity_scores_3 = quant_output - score_output
