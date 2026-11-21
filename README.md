@@ -51,6 +51,7 @@ build_dataset.py    Builds the analysis CSV (NHANES III fixes, MetS label, surve
 generate_splits.py  Train/calibration/test split generation (+ outer CV folds)
 evaluation.py       Survey-weighted metrics (class-specific), Youden threshold, AUC bootstrap
 run_cv.py           Unified 5-fold CV evaluation: MLP vs logistic regression, XGBoost, rule
+compare_alpha.py    Conformal alpha levels and uncertainty measures (coverage, set types, u_i)
 utils.py            Shared utilities (device selection, epoch runner)
 code/models/        Saved model bundles (.pt files)
 ```

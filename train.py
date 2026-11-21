@@ -56,7 +56,7 @@ class Predictor(object):
 
         Returns:
         --------
-        ci_result : dict with conditions, uncertainty index h, quantiles, scores, predicted
+        ci_result : dict with conditions, uncertainty index u, set size, h, quantiles, scores, predicted
             classes, and correctness (only if labels are given; labels are never used to
             build the prediction sets).
         correct_2 : weighted fraction of correctly classified samples (class 2 counted as correct).
@@ -85,6 +85,8 @@ class Predictor(object):
         patient_class = []
         condition_list = []
         h_list = []
+        u_list = []
+        size_list = []
         correct_list = []
         correct_1, correct_2, correct_3, correct_4 = 0, 0, 0, 0
 
@@ -122,6 +124,10 @@ class Predictor(object):
             # Individual uncertainty index: h_i = s(x_i, 1) - q_alpha(x_i) + Q_{1-alpha}
             h_list.append((score_pos - condition).item())
             score_neg = conformal_score(1 - score_output_4[i])  # s(x, 0) = log P(y=0|x)
+            # Uncertainty index: margin of the LESS likely class, u_i >= 0 <=> both classes
+            # are in the prediction set; larger u_i = more uncertain prediction
+            u_list.append((min(score_pos, score_neg) - condition).item())
+            size_list.append(int(score_pos >= condition) + int(score_neg >= condition))
 
             # Determine which classes are included in the prediction set
             if condition <= score_pos and condition <= score_neg:
@@ -163,7 +169,9 @@ class Predictor(object):
 
         ci_result = {
             "conditions": condition_list,
-            "h": h_list,
+            "u": u_list,  # uncertainty index (margin of the less likely class)
+            "set_size": size_list,  # number of classes in the prediction set (0, 1, 2)
+            "h": h_list,  # margin of class 1 (tracks P(MetS); not an uncertainty measure)
             "quantiles": quant_output_4,
             "score_pos": conformal_score(score_output_4),  # log P(y=1|x)
             "score_neg": conformal_score(1 - score_output_4),  # log P(y=0|x)

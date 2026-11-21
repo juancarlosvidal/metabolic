@@ -6,3 +6,4 @@
 /output_result/
 **/*.csv
 /output_cv/
+/output_conformal/
