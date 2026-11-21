@@ -108,9 +108,15 @@ class Predictor(object):
         if self._weights is None:
             self._weights = np.ones(n_cal, dtype=np.float32)
 
+        # Put calibration and test weights on the same scale (unit mean each), so the
+        # result does not depend on how the caller normalized its weights: a single
+        # patient with w = 1 (the app) counts as an average calibration participant.
+        cal_w = np.ravel(self._weights) / np.mean(self._weights)
+        test_w = np.ravel(data4["w"]) / np.mean(data4["w"])
+
         for i in range(len(data4["x"])):
             # Append a sentinel infinity score for the test point, then compute weighted quantile
-            tw_aux = np.append(self._weights, data4["w"][i])
+            tw_aux = np.append(cal_w, test_w[i])
             tw_aux = tw_aux / np.sum(tw_aux)
             conformity_scores_aux = np.append(self._conformity_scores, 1e20)
             empirical_quantile_aux = weighted_quantile(
