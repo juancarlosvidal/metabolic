@@ -39,7 +39,7 @@ for m, g in tab.groupby("model"):
         for k in METRICS:
             mu, sd = r[f"{k}_mean"], r[f"{k}_std"]
             c = "---" if pd.isna(mu) else f"{mu:.3f} $\\pm$ {sd:.3f}"
-            if k == "auc" and np.isclose(mu, best):
+            if k == "auc" and round(mu, 3) == round(best, 3):  # ties at 3 decimals both bold
                 c = "\\textbf{" + c + "}"
             cells.append(c)
         lines.append(f"{m if j == 0 else ''} & {DESC[m] if j == 0 else ''} & "
