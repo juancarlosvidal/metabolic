@@ -52,6 +52,7 @@ generate_splits.py  Train/calibration/test split generation (+ outer CV folds)
 evaluation.py       Survey-weighted metrics (class-specific), Youden threshold, AUC bootstrap
 run_cv.py           Unified 5-fold CV evaluation: MLP vs logistic regression, XGBoost, rule
 compare_alpha.py    Conformal alpha levels and uncertainty measures (coverage, set types, u_i)
+tune_cv.py          Nested hyperparameter optimization of MLP and XGBoost (same budget)
 utils.py            Shared utilities (device selection, epoch runner)
 code/models/        Saved model bundles (.pt files)
 ```

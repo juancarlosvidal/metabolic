@@ -89,10 +89,10 @@ def unit_mean(w):
 
 # --------------------------------------------------------------------------- models
 
-def fit_mlp(X_tr, y_tr, w_tr, X_val, y_val, w_val, seed):
+def fit_mlp(X_tr, y_tr, w_tr, X_val, y_val, w_val, seed, params=None):
     torch.manual_seed(seed)
     np.random.seed(seed)
-    P = MLP_PARAMS
+    P = {**MLP_PARAMS, **(params or {})}
     model = BinaryClassificationModel(input_size=X_tr.shape[1], output_size=1,
                                       dropout=P["dropout"], hidden_sizes=P["hidden_sizes"]).to("cpu")
     criterion = CustomBCELoss()
