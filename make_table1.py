@@ -65,3 +65,26 @@ for m in sorted(t["model"].unique()):
         rows.append({"model": m, "comparison": f"tuned mlp - {algo}",
                      "auc_diff": d, "ci_low": lo, "ci_high": hi})
 pd.DataFrame(rows).to_csv("output_tuning/tune_auc_vs_baselines.csv", index=False)
+
+# ---- Portrait LaTeX version: model as group header, SD in parentheses ----
+SHORT = {"MLP (tuned)": "NN", "XGBoost (tuned)": "XGB", "Logistic regression": "LR",
+         "Criteria rule": "Rule"}
+NCOL = 1 + len(METRICS)
+lines = []
+for m, g in tab.groupby("model"):
+    g = g.sort_values("algo", key=lambda s: s.map(ORDER))
+    best = round(g["auc_mean"].max(), 3)
+    if lines:
+        lines.append("\\addlinespace")
+    lines.append(f"\\multicolumn{{{NCOL}}}{{l}}{{\\textit{{{m}: {DESC[m]}}}}} \\\\")
+    for _, r in g.iterrows():
+        cells = []
+        for k in METRICS:
+            mu, sd = r[f"{k}_mean"], r[f"{k}_std"]
+            c = "---" if pd.isna(mu) else f"{mu:.3f} ({sd:.3f})"
+            if k == "auc" and round(mu, 3) == best:
+                c = "\\textbf{" + c + "}"
+            cells.append(c)
+        lines.append(f"\\quad {SHORT[r['algo']]} & " + " & ".join(cells) + " \\\\")
+with open("output_tuning/table1_portrait_rows.tex", "w") as f:
+    f.write("\n".join(lines) + "\n")
