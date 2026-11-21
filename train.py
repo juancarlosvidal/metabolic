@@ -61,14 +61,16 @@ class Predictor(object):
             build the prediction sets).
         correct_2 : weighted fraction of correctly classified samples (class 2 counted as correct).
         """
-        # Generate predictions from both models
+        # Generate predictions from both models, on the device the models live on
+        # (saved predictors are moved to CPU; freshly trained ones may be on GPU/MPS)
+        dev = next(self._model_ce.parameters()).device
         data4 = {
             "x": data["x"],
-            "y": self._model_rr(torch.from_numpy(data["x"]).to(device))
+            "y": self._model_rr(torch.from_numpy(data["x"]).to(dev))
             .cpu()
             .detach()
             .numpy(),
-            "p": self._model_ce(torch.from_numpy(data["x"]).to(device))
+            "p": self._model_ce(torch.from_numpy(data["x"]).to(dev))
             .cpu()
             .detach()
             .numpy(),
@@ -96,7 +98,7 @@ class Predictor(object):
         n_cal = len(np.ravel(self._conformity_scores))
         empirical_quantile_4 = (1 - self._alpha) * (1 + 1 / n_cal)
         score_output_4 = (
-            self._model_ce(torch.from_numpy(data4["x"]).to(device))
+            self._model_ce(torch.from_numpy(data4["x"]).to(dev))
             .cpu()
             .detach()
             .numpy()
