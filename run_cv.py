@@ -112,6 +112,8 @@ def fit_mlp(X_tr, y_tr, w_tr, X_val, y_val, w_val, seed, params=None):
         model.eval()
         with torch.no_grad():
             pv = model(Xv).numpy().ravel()
+        if not np.all(np.isfinite(pv)):  # training diverged: keep the best model so far
+            break
         val_loss = weighted_metrics(y_val, pv, w_val, 0.5)["log_loss"]
         if val_loss < best_loss - P["min_delta"]:
             best, best_loss, bad = copy.deepcopy(model), val_loss, 0
@@ -119,6 +121,9 @@ def fit_mlp(X_tr, y_tr, w_tr, X_val, y_val, w_val, seed, params=None):
             bad += 1
             if bad >= P["patience"]:
                 break
+
+    if best is None:
+        raise RuntimeError("MLP training diverged in the first epoch")
 
     def predict(X):
         with torch.no_grad():

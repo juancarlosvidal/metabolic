@@ -87,9 +87,15 @@ def trial(algo, cfg, X_tr, y_tr, w_tr, X_val, y_val, w_val, X_te, seed):
     from evaluation import weighted_metrics
     fit = FITTERS[algo][0]
     t0 = time.time()
-    predict, info = fit(cfg, X_tr, y_tr, w_tr, X_val, y_val, w_val, seed)
-    p_val, p_te = predict(X_val), predict(X_te)
-    auc_val = weighted_metrics(y_val, p_val, w_val, 0.5)["auc"]
+    try:
+        predict, info = fit(cfg, X_tr, y_tr, w_tr, X_val, y_val, w_val, seed)
+        p_val, p_te = predict(X_val), predict(X_te)
+        if not (np.all(np.isfinite(p_val)) and np.all(np.isfinite(p_te))):
+            raise RuntimeError("non-finite predictions")
+        auc_val = weighted_metrics(y_val, p_val, w_val, 0.5)["auc"]
+    except Exception as e:  # a failed configuration is discarded, not fatal
+        return {"auc_val": -np.inf, "p_val": None, "p_te": None,
+                "info": {"error": str(e)[:200]}, "seconds": time.time() - t0}
     return {"auc_val": auc_val, "p_val": p_val, "p_te": p_te, "info": info,
             "seconds": time.time() - t0}
 
@@ -106,15 +112,32 @@ def main():
     ap.add_argument("--n-jobs", type=int, default=10)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--folds", nargs="+", type=int, default=None, help="subset of outer folds (testing)")
+    ap.add_argument("--resume", action="store_true",
+                    help="keep models already completed in output_tuning/ and run only the rest")
     args = ap.parse_args()
     os.makedirs(OUT_DIR, exist_ok=True)
 
     data = load_dataset()
     splits = np.load(SPLITS_FILE)
     trials_rows, fold_rows, preds, comp = [], [], [], []
+    done = set()
+    if args.resume and os.path.exists(os.path.join(OUT_DIR, "tune_fold_metrics.csv")):
+        f = pd.read_csv(os.path.join(OUT_DIR, "tune_fold_metrics.csv"))
+        n_exp = N_FOLDS * len(args.algos)
+        done = {m for m, g in f.groupby("model") if len(g) == n_exp}
+        keep = lambda d: d[d["model"].isin(done)]
+        fold_rows = keep(f).to_dict("records")
+        trials_rows = keep(pd.read_csv(os.path.join(OUT_DIR, "tune_trials.csv"))).to_dict("records")
+        preds = [keep(pd.read_csv(os.path.join(OUT_DIR, "tune_oof_predictions.csv")))]
+        comp_file = os.path.join(OUT_DIR, "tune_auc_comparison.csv")
+        if os.path.exists(comp_file):
+            comp = keep(pd.read_csv(comp_file)).to_dict("records")
+        print(f"Resuming: keeping completed models {sorted(done)}", flush=True)
     t_start = time.time()
 
     for mi, model_name in enumerate(args.models):
+        if model_name in done:
+            continue
         features = FEATURE_SETS[model_name]
         df = data.dropna(subset=features)
         X_all = design_matrix(df, features)
