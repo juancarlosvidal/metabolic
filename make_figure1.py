@@ -61,20 +61,23 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
 
     df = pd.read_csv(f"code/conformal_ns{args.model}.csv")
-    extra = pd.read_csv(DATA_FILE, usecols=["SEQN_new", WEIGHTS, "metabolic_criteria_count"],
+    extra = pd.read_csv(DATA_FILE, usecols=["SEQN_new", WEIGHTS, "metabolic_criteria_count", "RIAGENDR"],
                         index_col=0).loc[df["Seqn"]]
     df["w"] = extra[WEIGHTS].to_numpy() / extra[WEIGHTS].mean()
     df["criteria"] = extra["metabolic_criteria_count"].to_numpy()
-    df["male"] = df["RIAGENDR_0"].astype(int)  # RIAGENDR_0 = 1 <=> RIAGENDR = 1 (male)
+    # Sex from the dataset (also for models without sex as a predictor): RIAGENDR 1 = male
+    df["male"] = (extra["RIAGENDR"].to_numpy() == 1).astype(int)
     names = [s[0] for s in SMOOTHS if s[0] in df.columns]
 
     # ---- GAM: waist gets one smooth per sex (sex-specific clinical cut-off) ----
     # "by" smooth: rows of the other sex are fixed at this sex's median, so the smooth is
     # constant for them and that constant is absorbed by the sex term.
-    med_m, med_f = df.BMXWAIST[df.male == 1].median(), df.BMXWAIST[df.male == 0].median()
-    df["WAIST_M"] = np.where(df.male == 1, df.BMXWAIST, med_m)
-    df["WAIST_F"] = np.where(df.male == 0, df.BMXWAIST, med_f)
-    sm_cols = [c for c in names if c != "BMXWAIST"] + ["WAIST_M", "WAIST_F"]
+    sm_cols = [c for c in names if c != "BMXWAIST"]
+    if "BMXWAIST" in names:
+        med_m, med_f = df.BMXWAIST[df.male == 1].median(), df.BMXWAIST[df.male == 0].median()
+        df["WAIST_M"] = np.where(df.male == 1, df.BMXWAIST, med_m)
+        df["WAIST_F"] = np.where(df.male == 0, df.BMXWAIST, med_f)
+        sm_cols += ["WAIST_M", "WAIST_F"]
     # Knots placed on the observed range of each variable (waist: within each sex)
     x_spline = df[sm_cols].to_numpy(float)
     bs = BSplines(x_spline, df=[8] * len(sm_cols), degree=[3] * len(sm_cols),
@@ -106,8 +109,8 @@ def main():
         mu, lo, hi = wmean_ci(df.u[m].to_numpy(), df.w[m].to_numpy())
         both, blo, bhi = wmean_ci((df.set_size[m] == 2).to_numpy(float), df.w[m].to_numpy())
         rows.append({"criteria": c, "n": int(m.sum()), "u_mean": mu, "u_lo": lo, "u_hi": hi,
-                     "two_class_%": 100 * both, "two_class_lo": 100 * blo,
-                     "two_class_hi": 100 * bhi})
+                     "two_class_%": 100 * both, "two_class_lo": 100 * max(blo, 0.0),
+                     "two_class_hi": 100 * min(bhi, 1.0)})
     crit = pd.DataFrame(rows)
     crit.to_csv(os.path.join(OUT_DIR, f"figure1_by_criteria_M{args.model}.csv"), index=False)
 
@@ -116,7 +119,11 @@ def main():
     fig, axes = plt.subplots(2, 4, figsize=(13, 6.4), constrained_layout=True)
     letters = iter("ABCDEFGH")
     flat = axes.ravel()
-    for ax, (col, label, cuts, qmax) in zip(flat, [s for s in SMOOTHS if s[0] in names]):
+    for ax, (col, label, cuts, qmax) in zip(flat, SMOOTHS):  # fixed panel per variable
+        if col not in names:  # variable not used by this model
+            ax.axis("off")
+            next(letters)
+            continue
         if col == "BMXWAIST":
             curves = [("WAIST_M", df.male == 1, C_MALE, "Men"),
                       ("WAIST_F", df.male == 0, C_FEMALE, "Women")]
