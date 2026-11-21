@@ -17,6 +17,13 @@ from evaluation import youden_threshold
 
 device = get_device()
 
+SCORE_EPS = 1e-7  # probability floor to keep log-scores finite (log(1e-7) ~ -16.1)
+
+
+def conformal_score(prob):
+    """Conformal score of a class: log-probability log P(y = k | x)."""
+    return np.log(np.clip(prob, SCORE_EPS, 1.0))
+
 
 ###############################################################################
 class Predictor(object):
@@ -111,10 +118,10 @@ class Predictor(object):
             condition = quant_output_4[i] - empirical_quantile_aux
             condition_list.append(condition.item())
 
-            score_pos = score_output_4[i]  # P(y=1|x)
+            score_pos = conformal_score(score_output_4[i])  # s(x, 1) = log P(y=1|x)
             # Individual uncertainty index: h_i = s(x_i, 1) - q_alpha(x_i) + Q_{1-alpha}
             h_list.append((score_pos - condition).item())
-            score_neg = 1 - score_output_4[i]  # P(y=0|x)
+            score_neg = conformal_score(1 - score_output_4[i])  # s(x, 0) = log P(y=0|x)
 
             # Determine which classes are included in the prediction set
             if condition <= score_pos and condition <= score_neg:
@@ -158,8 +165,8 @@ class Predictor(object):
             "conditions": condition_list,
             "h": h_list,
             "quantiles": quant_output_4,
-            "score_pos": score_output_4,
-            "score_neg": 1 - score_output_4,
+            "score_pos": conformal_score(score_output_4),  # log P(y=1|x)
+            "score_neg": conformal_score(1 - score_output_4),  # log P(y=0|x)
             "ci": patient_class,
             "p": data4["p"],
             "y": np.where(data4["p"] >= self.threshold, 1, 0).reshape(-1),
@@ -248,20 +255,20 @@ def train_conformance_inference(
     # --- Step 2: Train the quantile regressor on CE outputs for set2 ---
     data2 = {
         "x": data["x"][set2],
-        # Use CE model predictions as regression targets
+        # CE model predictions P(y=1|x); converted below to the true-class log-score
         "y": model_ce(torch.from_numpy(data["x"][set2]).to(device))
         .cpu()
         .detach()
         .numpy(),
-        # 'y': torch.log(model_ce(torch.from_numpy(data['x'][set2]))).cpu().detach().numpy(),
         "w": data["w"][set2],
         # 't': data['t'][set2],
         "z": data["z"][set2],
     }
 
-    # Flip predictions for negative-class samples
+    # Regression target: score of the true class, s_i = log P(y_i | x_i)
     indexes = np.where(data["y"][set2] == 0)
     data2["y"][indexes] = 1 - data2["y"][indexes]
+    data2["y"] = conformal_score(data2["y"]).astype("float32")
 
     k_fold = KFold(n_splits=n_folds, random_state=42, shuffle=True)
     indexes = sorted(range(len(data2["w"])))
@@ -316,11 +323,11 @@ def train_conformance_inference(
     )
     logging.info("Youden threshold (calibration set): {:.4f}".format(threshold))
 
-    # Score of the TRUE class, s_i = P(y_i | x_i) (labels are legitimately used here,
+    # Score of the TRUE class, s_i = log P(y_i | x_i) (labels are legitimately used here,
     # on the calibration set); conformity score S_i = q_alpha(x_i) - s_i
     negative_index = np.where(data["y"][set3] == 0)
     score_output[negative_index] = 1 - score_output[negative_index]
-    conformity_scores_3 = quant_output - score_output
+    conformity_scores_3 = quant_output - conformal_score(score_output)
 
     return Predictor(
         alpha=alpha,
