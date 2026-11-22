@@ -1,8 +1,13 @@
 """
 Compare conformal miscoverage levels (alpha) and uncertainty measures for one model.
 
-For each alpha the conformal pipeline is trained on the training split and applied to
-the test split (data/splits.npz). Reported, all survey-weighted:
+For each alpha the conformal pipeline is trained and then applied to an evaluation set:
+  --eval val  (default) trained on fold_0_train and evaluated on fold_0_val, both inside
+              the 80% training partition of data/splits.npz; the test partition is never
+              read, so alpha and the uncertainty index can be chosen without leakage;
+  --eval test trained on train_seqn and evaluated on test_seqn (final reporting only).
+The classifier configuration is the one selected by tune_conformal.py
+(output_tuning/conformal_config_ranking.csv). Reported, all survey-weighted:
   * coverage and share of empty / single-class / two-class prediction sets;
   * for each measure (u: margin of the less likely class, h: margin of class 1,
     set size): correlation with P(MetS) and with the predictive entropy, mean value by
@@ -10,7 +15,7 @@ the test split (data/splits.npz). Reported, all survey-weighted:
     rate in the top vs bottom quintile of the measure.
 
 Usage
-  python compare_alpha.py                     # model M3, alphas 0.05 0.10 0.20
+  python compare_alpha.py                     # model M3, alphas 0.05 0.10 0.20, validation fold
   python compare_alpha.py --model M5 --alphas 0.05 0.1
 """
 import argparse
@@ -36,14 +41,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="M3", choices=list(FEATURE_SETS))
     ap.add_argument("--alphas", nargs="+", type=float, default=[0.05, 0.10, 0.20])
+    ap.add_argument("--eval", choices=["val", "test"], default="val")
     args = ap.parse_args()
     os.makedirs(OUT_DIR, exist_ok=True)
     logging.disable(logging.INFO)
 
     d = load_data(DATA_FILE, FEATURE_SETS[args.model], TARGET, WEIGHTS)
     s = np.load(SPLITS_FILE)
-    tr = np.where(np.isin(d["seqn"], s["train_seqn"]))[0]
-    te = np.where(np.isin(d["seqn"], s["test_seqn"]))[0]
+    fit_key, eval_key = (("fold_0_train", "fold_0_val") if args.eval == "val"
+                         else ("train_seqn", "test_seqn"))
+    tr = np.where(np.isin(d["seqn"], s[fit_key]))[0]
+    te = np.where(np.isin(d["seqn"], s[eval_key]))[0]
+    if args.eval == "val":
+        assert not np.isin(d["seqn"][np.r_[tr, te]], s["test_seqn"]).any()
+    rank = pd.read_csv(os.path.join("output_tuning", "conformal_config_ranking.csv"))
+    cfg = json.loads(rank.iloc[0]["params"])
+    print(f"Evaluation on {eval_key} (n={len(te)}); classifier config {cfg}", flush=True)
     mk = lambda i: {k: d[k][i] for k in ["seqn", "x", "y", "w", "z"]}
     trd, ted = mk(tr), mk(te)
     sc = StandardScaler()
@@ -62,10 +75,11 @@ def main():
     for alpha in args.alphas:
         random.seed(0); np.random.seed(0); torch.manual_seed(0)
         p = T.train_conformance_inference(
-            trd, n_folds=5, n_epochs=300, batch_size=64, learning_rate=1e-3, weight_decay=0.01,
-            alpha=alpha, patience_classification=4, min_delta_classification=1e-4,
-            patience_regression=4, min_delta_regression=1e-4, dropout=0.2,
-            hidden_sizes_bc=[32, 16, 8], hidden_sizes_rr=[16, 8])
+            trd, n_folds=5, n_epochs=300, batch_size=cfg["batch_size"],
+            learning_rate=cfg["lr"], weight_decay=cfg["weight_decay"],
+            alpha=alpha, patience_classification=10, min_delta_classification=1e-4,
+            patience_regression=4, min_delta_regression=1e-4, dropout=cfg["dropout"],
+            hidden_sizes_bc=cfg["hidden_sizes"], hidden_sizes_rr=[16, 8])
         ci, _ = p.classify({k: v for k, v in ted.items() if k != "y"})  # label-free
         cls, P = np.array(ci["ci"]), np.ravel(ci["p"])
         u, h, size = np.array(ci["u"]), np.array(ci["h"]), np.array(ci["set_size"])
@@ -74,7 +88,7 @@ def main():
         Pc = np.clip(P, 1e-7, 1 - 1e-7)
         entropy = -(Pc * np.log(Pc) + (1 - Pc) * np.log(1 - Pc))
 
-        row = {"model": args.model, "alpha": alpha, "threshold": p.threshold,
+        row = {"model": args.model, "eval": args.eval, "alpha": alpha, "threshold": p.threshold,
                "coverage_w": wavg(covered), "empty_%": 100 * wavg(size == 0),
                "single_%": 100 * wavg(size == 1), "both_%": 100 * wavg(size == 2)}
         for name, m in [("u", u), ("h", h), ("size", size)]:
@@ -94,8 +108,8 @@ def main():
 
     summary = pd.DataFrame(rows)
     crit_tab = pd.DataFrame(by_crit)
-    summary.to_csv(os.path.join(OUT_DIR, f"alpha_summary_{args.model}.csv"), index=False)
-    crit_tab.to_csv(os.path.join(OUT_DIR, f"alpha_by_criteria_{args.model}.csv"), index=False)
+    summary.to_csv(os.path.join(OUT_DIR, f"alpha_summary_{args.model}_{args.eval}.csv"), index=False)
+    crit_tab.to_csv(os.path.join(OUT_DIR, f"alpha_by_criteria_{args.model}_{args.eval}.csv"), index=False)
     pd.set_option("display.width", 200)
     print("\n" + summary.round(3).T.to_string())
     print("\n" + crit_tab.pivot_table(index=["measure", "alpha"], columns="criteria",
