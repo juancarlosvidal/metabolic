@@ -8,3 +8,6 @@
 /output_cv/
 /output_conformal/
 /output_tuning/
+
+# Manuscript and response letter (kept local, not published)
+tex/
